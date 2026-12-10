@@ -1,0 +1,490 @@
+wizard/job_order_history.py
+
+from datetime import timedelta
+
+from odoo import fields, models
+from odoo.exceptions import UserError
+
+
+class WorkshopJobOrderHistory(models.TransientModel):
+    _name = "workshop.job.order.history"
+    _description = "Workshop Job Order History"
+
+    period = fields.Selection([
+        ('today', 'Today'),
+        ('this_week', 'This Week'),
+        ('this_month', 'This Month'),
+        ('custom', 'Custom'),
+    ], string="Period Type", default='this_month', required=True)
+
+    date_from = fields.Date(string="Start Date")
+    date_to = fields.Date(string="End Date")
+
+    customer_id = fields.Many2one(
+        'res.partner',
+        string="Customer"
+    )
+
+    vehicle_id = fields.Many2one(
+        'vehicle.management',
+        string="Vehicle",
+        domain="[('owner_id', '=', customer_id)]"
+    )
+
+    view_job_lines = fields.Boolean(
+        string="View Job Lines",
+        default=True
+    )
+
+    company_id = fields.Many2one(
+        'res.company',
+        string="Company",
+        default=lambda self: self.env.company,
+        required=True
+    )
+
+    def _get_date_domain(self):
+        """Prepare date domain based on selected period."""
+
+        self.ensure_one()
+
+        today = fields.Date.context_today(self)
+
+        if self.period == 'today':
+            date_from = today
+            date_to = today
+
+        elif self.period == 'this_week':
+            date_from = today - timedelta(days=today.weekday())
+            date_to = today
+
+        elif self.period == 'this_month':
+            date_from = today.replace(day=1)
+            date_to = today
+
+        else:
+            date_from = self.date_from
+            date_to = self.date_to
+
+            if not date_from or not date_to:
+                raise UserError(
+                    "Please select both Start Date and End Date."
+                )
+
+            if date_from > date_to:
+                raise UserError(
+                    "Start Date cannot be greater than End Date."
+                )
+
+        return [
+            ('job_date', '>=', date_from),
+            ('job_date', '<=', date_to),
+        ]
+
+    def _get_job_order_domain(self):
+        """Prepare job order search domain."""
+
+        self.ensure_one()
+
+        domain = self._get_date_domain()
+
+        if self.customer_id:
+            domain.append(
+                ('customer_id', '=', self.customer_id.id)
+            )
+
+        if self.vehicle_id:
+            domain.append(
+                ('vehicle_id', '=', self.vehicle_id.id)
+            )
+
+        if self.company_id:
+            domain.append(
+                ('company_id', '=', self.company_id.id)
+            )
+
+        return domain
+
+    def action_print(self):
+        """Generate Job Order History PDF."""
+
+        self.ensure_one()
+
+        domain = self._get_job_order_domain()
+
+        job_orders = self.env['workshop.job.order'].search(
+            domain,
+            order='job_date desc, id desc'
+        )
+
+        if not job_orders:
+            raise UserError(
+                "No Job Orders found for the selected filters."
+            )
+
+        return self.env.ref(
+            'workshop.action_report_job_order_history'
+        ).report_action(self)
+
+
+report/job_order_history_report.py
+
+from odoo import api, models
+
+
+class WorkshopJobOrderHistoryReport(models.AbstractModel):
+    _name = 'report.workshop.report_job_order_history_document'
+    _description = 'Workshop Job Order History Report'
+
+    @api.model
+    def _get_report_values(self, docids, data=None):
+
+        wizard = self.env[
+            'workshop.job.order.history'
+        ].browse(docids).exists()
+
+        wizard.ensure_one()
+
+        domain = wizard._get_job_order_domain()
+
+        job_orders = self.env[
+            'workshop.job.order'
+        ].search(
+            domain,
+            order='job_date desc, id desc'
+        )
+
+        return {
+            'doc_ids': docids,
+            'doc_model': 'workshop.job.order.history',
+            'docs': wizard,
+            'job_orders': job_orders,
+            'view_job_lines': wizard.view_job_lines,
+        }
+
+report/job_order_history_report.xml
+
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- PDF Report Action -->
+    <record id="action_report_job_order_history"
+            model="ir.actions.report">
+
+        <field name="name">Job Order History</field>
+
+        <field name="model">
+            workshop.job.order.history
+        </field>
+
+        <field name="report_type">qweb-pdf</field>
+
+        <field name="report_name">
+            workshop.report_job_order_history_document
+        </field>
+
+        <field name="report_file">
+            workshop.report_job_order_history_document
+        </field>
+
+    </record>
+
+
+    <!-- PDF Template -->
+    <template id="report_job_order_history_document">
+
+        <t t-call="web.html_container">
+
+            <t t-call="web.external_layout">
+
+                <div class="page">
+
+                    <h2 class="text-center">
+                        Job Order History Report
+                    </h2>
+
+                    <br/>
+
+                    <!-- Filter Details -->
+
+                    <div class="row mb-3">
+
+                        <div class="col-6">
+                            <strong>Period:</strong>
+                            <span t-field="docs.period"/>
+                        </div>
+
+                        <div class="col-6">
+                            <strong>Company:</strong>
+                            <span t-field="docs.company_id"/>
+                        </div>
+
+                        <div class="col-6">
+                            <strong>Customer:</strong>
+                            <span t-if="docs.customer_id"
+                                  t-field="docs.customer_id"/>
+                            <span t-else="">All Customers</span>
+                        </div>
+
+                        <div class="col-6">
+                            <strong>Vehicle:</strong>
+                            <span t-if="docs.vehicle_id"
+                                  t-field="docs.vehicle_id"/>
+                            <span t-else="">All Vehicles</span>
+                        </div>
+
+                        <div class="col-6"
+                             t-if="docs.period == 'custom'">
+                            <strong>From:</strong>
+                            <span t-field="docs.date_from"/>
+                        </div>
+
+                        <div class="col-6"
+                             t-if="docs.period == 'custom'">
+                            <strong>To:</strong>
+                            <span t-field="docs.date_to"/>
+                        </div>
+
+                    </div>
+
+                    <hr/>
+
+                    <!-- Job Order Table -->
+
+                    <table class="table table-sm">
+
+                        <thead>
+                            <tr>
+                                <th>Job Order</th>
+                                <th>Date</th>
+                                <th>Customer</th>
+                                <th>Vehicle</th>
+                                <th>Status</th>
+                                <th class="text-end">
+                                    Total Amount
+                                </th>
+                            </tr>
+                        </thead>
+
+                        <tbody>
+
+                            <t t-foreach="job_orders" t-as="o">
+
+                                <tr>
+                                    <td>
+                                        <span t-field="o.sequence"/>
+                                    </td>
+
+                                    <td>
+                                        <span t-field="o.job_date"/>
+                                    </td>
+
+                                    <td>
+                                        <span t-field="o.customer_id"/>
+                                    </td>
+
+                                    <td>
+                                        <span t-field="o.vehicle_id"/>
+                                    </td>
+
+                                    <td>
+                                        <span t-field="o.state"/>
+                                    </td>
+
+                                    <td class="text-end">
+                                        <span t-field="o.total_amount"/>
+                                    </td>
+                                </tr>
+
+                                <!-- Job Order Lines -->
+
+                                <t t-if="view_job_lines">
+
+                                    <tr>
+                                        <td colspan="6">
+
+                                            <strong>
+                                                Job Order Lines
+                                            </strong>
+
+                                            <table class="table table-sm">
+
+                                                <thead>
+                                                    <tr>
+                                                        <th>Product</th>
+                                                        <th class="text-end">
+                                                            Quantity
+                                                        </th>
+                                                        <th class="text-end">
+                                                            Unit Price
+                                                        </th>
+                                                        <th class="text-end">
+                                                            Subtotal
+                                                        </th>
+                                                    </tr>
+                                                </thead>
+
+                                                <tbody>
+
+                                                    <tr t-foreach="o.job_order_line_ids"
+                                                        t-as="line">
+
+                                                        <td>
+                                                            <span t-field="line.product_id"/>
+                                                        </td>
+
+                                                        <td class="text-end">
+                                                            <span t-field="line.quantity"/>
+                                                        </td>
+
+                                                        <td class="text-end">
+                                                            <span t-field="line.product_unit_price"/>
+                                                        </td>
+
+                                                        <td class="text-end">
+                                                            <span t-field="line.line_subtotal"/>
+                                                        </td>
+
+                                                    </tr>
+
+                                                </tbody>
+
+                                            </table>
+
+                                        </td>
+                                    </tr>
+
+                                </t>
+
+                            </t>
+
+                        </tbody>
+
+                    </table>
+
+                    <p class="text-end">
+                        <strong>Total Job Orders:</strong>
+                        <span t-esc="len(job_orders)"/>
+                    </p>
+
+                </div>
+
+            </t>
+
+        </t>
+
+    </template>
+
+</odoo>
+
+
+views/job_order_history_views.xml
+
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+
+    <!-- Wizard Form View -->
+
+    <record id="workshop_job_order_history_form_view"
+            model="ir.ui.view">
+
+        <field name="name">
+            workshop.job.order.history.form
+        </field>
+
+        <field name="model">
+            workshop.job.order.history
+        </field>
+
+        <field name="arch" type="xml">
+
+            <form string="Job Order History">
+
+                <sheet>
+
+                    <group>
+
+                        <group string="Period">
+
+                            <field name="period"/>
+
+                            <field name="date_from"
+                                   invisible="period != 'custom'"
+                                   required="period == 'custom'"/>
+
+                            <field name="date_to"
+                                   invisible="period != 'custom'"
+                                   required="period == 'custom'"/>
+
+                        </group>
+
+                        <group string="Filters">
+
+                            <field name="customer_id"/>
+
+                            <field name="vehicle_id"/>
+
+                            <field name="company_id"
+                                   options="{'no_create': True}"/>
+
+                            <field name="view_job_lines"/>
+
+                        </group>
+
+                    </group>
+
+                </sheet>
+
+                <footer>
+
+                    <button name="action_print"
+                            type="object"
+                            string="Generate PDF"
+                            class="btn-primary"
+                            icon="fa-print"/>
+
+                    <button string="Cancel"
+                            special="cancel"
+                            class="btn-secondary"/>
+
+                </footer>
+
+            </form>
+
+        </field>
+
+    </record>
+
+
+    <!-- Window Action -->
+
+    <record id="action_workshop_job_order_history"
+            model="ir.actions.act_window">
+
+        <field name="name">Job Order History</field>
+
+        <field name="res_model">
+            workshop.job.order.history
+        </field>
+
+        <field name="view_mode">form</field>
+
+        <field name="view_id"
+               ref="workshop_job_order_history_form_view"/>
+
+        <field name="target">new</field>
+
+    </record>
+
+
+    <!-- Menu Item -->
+
+    <menuitem id="menu_workshop_job_order_history"
+              name="Job Order History"
+              parent="workshop.menu_workshop_reporting"
+              action="action_workshop_job_order_history"
+              sequence="20"/>
+
+</odoo>
+
+
