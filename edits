@@ -1,136 +1,522 @@
+
+# -*- coding: utf-8 -*-
+
 from datetime import timedelta
-from odoo import fields, models
+import calendar
+
+from odoo import fields, models, api
 from odoo.exceptions import UserError
 
 
-def action_print_sql(self):
-    self.ensure_one()
+class WorkshopJobOrderHistory(models.TransientModel):
+    _name = "workshop.job.order.history"
+    _description = "Workshop Job Order History"
 
-    today = fields.Date.today()
-    tomorrow = today + timedelta(days=1)
+    period = fields.Selection([
+        ('today', 'Today'),
+        ('this_week', 'This Week'),
+        ('this_month', 'This Month'),
+        ('custom', 'Custom'),
+        ('all', 'All'),
+    ], string="Period Type", default='this_month', required=True)
 
-    query = """
-        SELECT
-            wo.id,
-            wo.sequence,
-            wo.job_date,
-            rp.name->>'en_US' AS customer,
-            vm.vin AS vehicle,
-            jt.job_type AS job_type
-        FROM workshop_job_order wo
-        LEFT JOIN res_partner rp ON rp.id = wo.customer_id
-        LEFT JOIN vehicle_management vm ON vm.id = wo.vehicle_id
-        LEFT JOIN job_type jt ON jt.id = wo.job_type_id
-    """
+    date_from = fields.Date(string="Start Date")
+    date_to = fields.Date(string="End Date")
 
-    params = []
-    where = " WHERE "
+    customer_id = fields.Many2one(
+        'res.partner',
+        string="Customer"
+    )
 
-    # Period filter
-    if self.period == 'today':
-        query += where + " wo.job_date >= %s AND wo.job_date < %s"
-        params.append(today)
-        params.append(tomorrow)
-        where = " AND "
+    vehicle_id = fields.Many2one(
+        'vehicle.management',
+        string="Vehicle",
+        domain="[('owner_id', '=', customer_id)]"
+    )
 
-    elif self.period == 'this_week':
-        date_from = today - timedelta(days=today.weekday())
+    view_job_lines = fields.Boolean(
+        string="View Job Lines",
+        default=True
+    )
 
-        query += where + " wo.job_date >= %s AND wo.job_date < %s"
-        params.append(date_from)
-        params.append(tomorrow)
-        where = " AND "
+    company_id = fields.Many2one(
+        'res.company',
+        string="Company",
+        default=lambda self: self.env.company,
+        required=True
+    )
 
-    elif self.period == 'this_month':
-        date_from = today.replace(day=1)
+    # When vehicle is selected, populate its customer
+    @api.onchange('vehicle_id')
+    def _onchange_vehicle_id(self):
+        if self.vehicle_id:
+            self.customer_id = self.vehicle_id.owner_id
 
-        query += where + " wo.job_date >= %s AND wo.job_date < %s"
-        params.append(date_from)
-        params.append(tomorrow)
-        where = " AND "
+    # When customer changes, clear an unrelated vehicle
+    @api.onchange('customer_id')
+    def _onchange_customer_id(self):
+        if self.vehicle_id and self.vehicle_id.owner_id != self.customer_id:
+            self.vehicle_id = False
 
-    elif self.period == 'custom':
-        if self.date_from and self.date_to:
-            if self.date_from > self.date_to:
-                raise UserError("Start Date cannot be greater than End Date.")
+    # Common date calculation for ORM and report display
+    def get_report_dates(self):
+        self.ensure_one()
 
-        if self.date_from:
-            query += where + " wo.job_date >= %s"
-            params.append(self.date_from)
-            where = " AND "
+        today = fields.Date.today()
 
-        if self.date_to:
-            query += where + " wo.job_date < %s"
-            params.append(self.date_to + timedelta(days=1))
-            where = " AND "
+        if self.period == 'today':
+            return today, today
 
-    # Customer filter
-    if self.customer_id:
-        query += where + " wo.customer_id = %s"
-        params.append(self.customer_id.id)
-        where = " AND "
+        elif self.period == 'this_week':
+            date_from = today - timedelta(days=today.weekday())
+            date_to = date_from + timedelta(days=6)
+            return date_from, date_to
 
-    # Vehicle filter
-    if self.vehicle_id:
-        query += where + " wo.vehicle_id = %s"
-        params.append(self.vehicle_id.id)
-        where = " AND "
+        elif self.period == 'this_month':
+            date_from = today.replace(day=1)
+            last_day = calendar.monthrange(today.year, today.month)[1]
+            date_to = today.replace(day=last_day)
+            return date_from, date_to
 
-    # Company filter
-    if self.company_id:
-        query += where + " wo.company_id = %s"
-        params.append(self.company_id.id)
+        elif self.period == 'custom':
+            date_from = self.date_from
+            date_to = self.date_to
 
-    query += " ORDER BY wo.job_date DESC"
+            if date_from and date_to and date_from > date_to:
+                raise UserError(
+                    "Start Date cannot be greater than End Date."
+                )
 
-    self.env.cr.execute(query, params)
-    jobs = self.env.cr.dictfetchall()
+            return date_from, date_to
 
-    if not jobs:
-        raise UserError("No Job Orders Found!")
+        return False, False
 
-    # Get job order lines only when Boolean is True
-    if self.view_job_lines:
-        job_ids = tuple(job['id'] for job in jobs)
+    # Common date domain
+    def date_domain(self):
+        self.ensure_one()
 
-        line_query = """
-            SELECT
-                line.job_order_line_id AS job_order_id,
-                pt.name->>'en_US' AS product,
-                line.quantity,
-                line.product_unit_price,
-                line.line_subtotal
-            FROM workshop_job_line line
-            LEFT JOIN product_product pp ON pp.id = line.product_id
-            LEFT JOIN product_template pt ON pt.id = pp.product_tmpl_id
-            WHERE line.job_order_line_id IN %s
+        date_from, date_to = self.get_report_dates()
+
+        domain = []
+
+        if date_from:
+            domain.append((
+                'job_date', '>=',
+                fields.Datetime.to_datetime(date_from)
+            ))
+
+        if date_to:
+            domain.append((
+                'job_date', '<',
+                fields.Datetime.to_datetime(date_to) + timedelta(days=1)
+            ))
+
+        return domain
+
+    # Common domain for ORM search
+    def job_order_domain(self):
+        self.ensure_one()
+
+        domain = self.date_domain()
+
+        if self.customer_id:
+            domain.append((
+                'customer_id', '=', self.customer_id.id
+            ))
+
+        if self.vehicle_id:
+            domain.append((
+                'vehicle_id', '=', self.vehicle_id.id
+            ))
+
+        if self.company_id:
+            domain.append((
+                'company_id', '=', self.company_id.id
+            ))
+
+        return domain
+
+    # Common report action for both ORM and SQL
+    def print_job_order_report(self, job_ids):
+        self.ensure_one()
+
+        date_from, date_to = self.get_report_dates()
+
+        if self.period == 'all':
+            date_from = 'All'
+            date_to = 'All'
+
+        data = {
+            'job_orders_ids': job_ids,
+            'view_job_lines': self.view_job_lines,
+            'period': dict(
+                self._fields['period'].selection
+            ).get(self.period),
+            'date_from': date_from,
+            'date_to': date_to,
+            'customer': (
+                self.customer_id.name
+                if self.customer_id else 'All Customers'
+            ),
+            'vehicle': (
+                self.vehicle_id.vin
+                if self.vehicle_id else 'All Vehicles'
+            ),
+            'company_name': self.company_id.name,
+        }
+
+        return self.env.ref(
+            'workshop.action_report_job_order_history'
+        ).report_action([], data=data)
+
+    # ORM report button
+    def action_print(self):
+        self.ensure_one()
+
+        domain = self.job_order_domain()
+
+        job_orders = self.env['workshop.job.order'].search(
+            domain,
+            order='job_date desc, id desc'
+        )
+
+        if not job_orders:
+            raise UserError(
+                "No Job Orders found for the selected filters."
+            )
+
+        return self.print_job_order_report(job_orders.ids)
+
+    # SQL report button
+    def action_print_sql(self):
+        self.ensure_one()
+
+        query = """
+            SELECT wo.id
+            FROM workshop_job_order wo
         """
 
-        self.env.cr.execute(line_query, (job_ids,))
-        job_lines = self.env.cr.dictfetchall()
+        params = []
+
+        # Period filter - keeping your original SQL approach
+        if self.period == 'all':
+            query += " WHERE wo.id <> 0"
+
+        elif self.period == 'today':
+            query += """
+                WHERE wo.job_date::DATE = CURRENT_DATE
+            """
+
+        elif self.period == 'this_week':
+            query += """
+                WHERE wo.job_date::DATE >= date_trunc('week', CURRENT_DATE)
+                AND wo.job_date::DATE < date_trunc('week', CURRENT_DATE)
+                    + INTERVAL '1 week'
+            """
+
+        elif self.period == 'this_month':
+            query += """
+                WHERE wo.job_date::DATE >= date_trunc('month', CURRENT_DATE)
+                AND wo.job_date::DATE < date_trunc('month', CURRENT_DATE)
+                    + INTERVAL '1 month'
+            """
+
+        elif self.period == 'custom':
+            query += " WHERE wo.id <> 0"
+
+            if self.date_from:
+                query += " AND wo.job_date::DATE >= %s"
+                params.append(self.date_from)
+
+            if self.date_to:
+                query += " AND wo.job_date::DATE <= %s"
+                params.append(self.date_to)
+
+        # Customer filter
+        if self.customer_id:
+            query += " AND wo.customer_id = %s"
+            params.append(self.customer_id.id)
+
+        # Vehicle filter
+        if self.vehicle_id:
+            query += " AND wo.vehicle_id = %s"
+            params.append(self.vehicle_id.id)
+
+        # Company filter
+        if self.company_id:
+            query += " AND wo.company_id = %s"
+            params.append(self.company_id.id)
+
+        query += " ORDER BY wo.job_date DESC, wo.id DESC"
+
+        self.env.cr.execute(query, params)
+
+        result = self.env.cr.dictfetchall()
+
+        # Extract only job order IDs
+        job_ids = [row['id'] for row in result]
+
+        if not job_ids:
+            raise UserError(
+                "No Job Orders found for the selected filters."
+            )
+
+        return self.print_job_order_report(job_ids)
+
+
+
+
+
+
+# -*- coding: utf-8 -*-
+
+from odoo import api, models
+
+
+class WorkshopJobOrderHistory(models.AbstractModel):
+    _name = "report.workshop.report_job_order_history_document"
+    _description = "Workshop Job Order History"
+
+    @api.model
+    def _get_report_values(self, docids, data=None):
+        data = data or {}
+
+        # Get job order IDs from wizard
+        job_orders_ids = data.get('job_orders_ids', [])
+
+        # Convert IDs into Odoo records
+        jobs = self.env['workshop.job.order'].browse(
+            job_orders_ids
+        ).exists()
+
+        # Group job orders by customer
+        grouped_jobs = []
+        customer_groups = {}
 
         for job in jobs:
-            job['lines'] = []
+            customer_id = job.customer_id.id
 
-            for line in job_lines:
-                if line['job_order_id'] == job['id']:
-                    job['lines'].append(line)
+            if customer_id not in customer_groups:
+                customer_groups[customer_id] = {
+                    'customer': job.customer_id.name,
+                    'jobs': []
+                }
 
-    else:
-        for job in jobs:
-            job['lines'] = []
+                grouped_jobs.append(
+                    customer_groups[customer_id]
+                )
 
-    data = {
-        'jobs': jobs,
-        'view_job_lines': self.view_job_lines,
-        'period': self.period,
-        'date_from': self.date_from,
-        'date_to': self.date_to,
-        'customer': self.customer_id.name if self.customer_id else 'All Customers',
-        'vehicle': self.vehicle_id.vin if self.vehicle_id else 'All Vehicles',
-        'company_name': self.company_id.name,
-    }
+            customer_groups[customer_id]['jobs'].append(job)
 
-    return self.env.ref(
-        'workshop.action_report_job_order_history'
-    ).report_action([], data=data)
+        return {
+            'doc_ids': jobs.ids,
+            'doc_model': 'workshop.job.order',
+            'docs': jobs,
+            'grouped_jobs': grouped_jobs,
+            'view_job_lines': data.get('view_job_lines'),
+            'data': data,
+        }
+
+
+
+
+
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="report_job_order_history_document">
+        <t t-call="web.html_container">
+            <t t-call="web.external_layout">
+                <div class="page">
+
+                    <h2 class="text-center">
+                        Workshop Job Order History
+                    </h2>
+
+                    <!-- Selected filters -->
+                    <div class="row mb-3">
+                        <div class="col-6">
+                            <strong>Period:</strong>
+                            <span t-out="data.get('period')"/>
+                            <br/>
+
+                            <strong>Customer:</strong>
+                            <span t-out="data.get('customer')"/>
+                            <br/>
+
+                            <strong>Vehicle:</strong>
+                            <span t-out="data.get('vehicle')"/>
+                            <br/>
+                        </div>
+
+                        <div class="col-6 text-end">
+                            <strong>Start Date:</strong>
+                            <span t-out="data.get('date_from') or 'All'"/>
+                            <br/>
+
+                            <strong>End Date:</strong>
+                            <span t-out="data.get('date_to') or 'All'"/>
+                            <br/>
+
+                            <strong>Company:</strong>
+                            <span t-out="data.get('company_name')"/>
+                            <br/>
+                        </div>
+                    </div>
+
+                    <hr/>
+
+                    <!-- Detailed report with job lines -->
+                    <t t-if="view_job_lines">
+
+                        <t t-foreach="grouped_jobs" t-as="group">
+
+                            <h3>
+                                Customer:
+                                <span t-out="group['customer']"/>
+                            </h3>
+
+                            <t t-foreach="group['jobs']" t-as="o">
+
+                                <h4>
+                                    <span t-out="o.sequence"/>
+                                </h4>
+
+                                <div class="row mb-3">
+                                    <div class="col-6">
+                                        <strong>Vehicle:</strong>
+                                        <span t-out="o.vehicle_id.vin"/>
+                                        <br/>
+
+                                        <strong>Job Type:</strong>
+                                        <span t-out="o.job_type_id.job_type"/>
+                                        <br/>
+                                    </div>
+
+                                    <div class="col-6 text-end">
+                                        <strong>Order Date:</strong>
+                                        <span t-out="o.job_date"/>
+                                        <br/>
+
+                                        <strong>Mechanics:</strong>
+                                        <t t-foreach="o.mechanic_ids" t-as="m">
+                                            <span t-out="m.name"/>
+                                            <t t-if="not m_last">, </t>
+                                        </t>
+                                        <br/>
+                                    </div>
+                                </div>
+
+                                <t t-if="o.job_order_line_ids">
+                                    <h4>Order Lines</h4>
+
+                                    <table class="table table-sm table-bordered">
+                                        <thead>
+                                            <tr>
+                                                <th>Product</th>
+                                                <th class="text-end">Quantity</th>
+                                                <th class="text-end">Unit Price</th>
+                                                <th class="text-end">Subtotal</th>
+                                            </tr>
+                                        </thead>
+
+                                        <tbody>
+                                            <tr t-foreach="o.job_order_line_ids"
+                                                t-as="line">
+
+                                                <td>
+                                                    <span t-out="line.product_id.name"/>
+                                                </td>
+
+                                                <td class="text-end">
+                                                    <span t-out="line.quantity"/>
+                                                </td>
+
+                                                <td class="text-end">
+                                                    <span t-out="line.product_unit_price"/>
+                                                </td>
+
+                                                <td class="text-end">
+                                                    <span t-out="line.line_subtotal"/>
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </t>
+
+                                <p class="text-end">
+                                    <strong>Total Amount:</strong>
+                                    <span t-out="o.total_amount"/>
+                                </p>
+
+                                <hr/>
+
+                            </t>
+                        </t>
+                    </t>
+
+                    <!-- Summary report without job lines -->
+                    <t t-else="">
+
+                        <t t-foreach="grouped_jobs" t-as="group">
+
+                            <h3>
+                                Customer:
+                                <span t-out="group['customer']"/>
+                            </h3>
+
+                            <table class="table table-sm table-bordered">
+                                <thead>
+                                    <tr>
+                                        <th>Order No</th>
+                                        <th>Order Date</th>
+                                        <th>Vehicle</th>
+                                        <th>Job Type</th>
+                                        <th>Mechanics</th>
+                                        <th class="text-end">Total Amount</th>
+                                    </tr>
+                                </thead>
+
+                                <tbody>
+                                    <tr t-foreach="group['jobs']" t-as="o">
+
+                                        <td>
+                                            <span t-out="o.sequence"/>
+                                        </td>
+
+                                        <td>
+                                            <span t-out="o.job_date"/>
+                                        </td>
+
+                                        <td>
+                                            <span t-out="o.vehicle_id.vin"/>
+                                        </td>
+
+                                        <td>
+                                            <span t-out="o.job_type_id.job_type"/>
+                                        </td>
+
+                                        <td>
+                                            <t t-foreach="o.mechanic_ids" t-as="m">
+                                                <span t-out="m.name"/>
+                                                <t t-if="not m_last">, </t>
+                                            </t>
+                                        </td>
+
+                                        <td class="text-end">
+                                            <span t-out="o.total_amount"/>
+                                        </td>
+
+                                    </tr>
+                                </tbody>
+                            </table>
+
+                            <hr/>
+
+                        </t>
+                    </t>
+
+                </div>
+            </t>
+        </t>
+    </template>
+</odoo>
