@@ -1,240 +1,57 @@
+from odoo import models, fields
 
-def get_xlsx_report(self, data, response):
-    """Generate Excel report with job orders and optional order lines."""
 
-    job_orders_ids = data.get('job_orders_ids', [])
+class ProjectTaskType(models.Model):
+    _inherit = 'project.task.type'
 
-    job_orders = self.env['workshop.job.order'].browse(
-        job_orders_ids
-    ).exists()
-
-    if not job_orders:
-        raise UserError("No Job Orders found.")
-
-    output = io.BytesIO()
-
-    workbook = xlsxwriter.Workbook(
-        output,
-        {'in_memory': True}
+    default_duration = fields.Integer(
+        string='Default Duration (days)',
+        default=0
     )
 
-    sheet = workbook.add_worksheet('Job Order History')
 
-    # Excel formats
-    title_format = workbook.add_format({
-        'bold': True,
-        'font_size': 16,
-        'align': 'center',
-        'valign': 'vcenter',
-    })
+from odoo import models, fields, api
+from datetime import timedelta
 
-    header_format = workbook.add_format({
-        'bold': True,
-        'bg_color': '#4472C4',
-        'font_color': 'white',
-        'border': 1,
-        'align': 'center',
-    })
 
-    job_format = workbook.add_format({
-        'bold': True,
-        'bg_color': '#D9EAF7',
-        'border': 1,
-    })
+class ProjectTask(models.Model):
+    _inherit = 'project.task'
 
-    cell_format = workbook.add_format({
-        'border': 1,
-    })
+    @api.model_create_multi
+    def create(self, vals_list):
 
-    number_format = workbook.add_format({
-        'border': 1,
-        'num_format': '#,##0.00',
-    })
+        for vals in vals_list:
 
-    # Report title
-    sheet.merge_range(
-        'A1:I1',
-        'Workshop Job Order History',
-        title_format
-    )
-
-    # Filter information
-    sheet.write('A3', 'Period', header_format)
-    sheet.write('B3', data.get('period', ''), cell_format)
-
-    sheet.write('D3', 'Customer', header_format)
-    sheet.write('E3', data.get('customer', ''), cell_format)
-
-    sheet.write('G3', 'Vehicle', header_format)
-    sheet.write('H3', data.get('vehicle', ''), cell_format)
-
-    sheet.write('A4', 'Start Date', header_format)
-    sheet.write('B4', data.get('date_from', ''), cell_format)
-
-    sheet.write('D4', 'End Date', header_format)
-    sheet.write('E4', data.get('date_to', ''), cell_format)
-
-    sheet.write('G4', 'Company', header_format)
-    sheet.write('H4', data.get('company_name', ''), cell_format)
-
-    sheet.set_column('A:A', 18)
-    sheet.set_column('B:B', 18)
-    sheet.set_column('C:C', 25)
-    sheet.set_column('D:D', 20)
-    sheet.set_column('E:E', 25)
-    sheet.set_column('F:F', 18)
-    sheet.set_column('G:G', 15)
-    sheet.set_column('H:H', 15)
-    sheet.set_column('I:I', 15)
-
-    row = 6
-
-    # Detailed report with order lines
-    if data.get('view_job_lines'):
-
-        headers = [
-            'Job Order',
-            'Job Date',
-            'Customer',
-            'Vehicle',
-            'Job Type',
-            'Mechanics',
-            'Product',
-            'Quantity',
-            'Unit Price',
-            'Subtotal',
-        ]
-
-        for col, heading in enumerate(headers):
-            sheet.write(row, col, heading, header_format)
-
-        row += 1
-
-        for job in job_orders:
-
-            mechanics = ', '.join(
-                job.mechanic_ids.mapped('name')
-            )
-
-            # Job order information
-            sheet.write(row, 0, job.sequence or '', job_format)
-            sheet.write(row, 1, str(job.job_date or ''), job_format)
-            sheet.write(
-                row, 2,
-                job.customer_id.name if job.customer_id else '',
-                job_format
-            )
-            sheet.write(
-                row, 3,
-                job.vehicle_id.vin if job.vehicle_id else '',
-                job_format
-            )
-            sheet.write(
-                row, 4,
-                job.job_type_id.job_type if job.job_type_id else '',
-                job_format
-            )
-            sheet.write(row, 5, mechanics, job_format)
-
-            row += 1
-
-            # Order lines belonging to this job order
-            for line in job.job_order_line_ids:
-
-                sheet.write(row, 6,
-                            line.product_id.display_name
-                            if line.product_id else '', cell_format)
-
-                sheet.write_number(
-                    row, 7, line.quantity or 0, number_format
+            if vals.get('stage_id'):
+                stage = self.env['project.task.type'].browse(
+                    vals['stage_id']
                 )
 
-                sheet.write_number(
-                    row, 8, line.product_unit_price or 0,
-                    number_format
-                )
+                if stage.default_duration > 0:
+                    vals['date_deadline'] = (
+                        fields.Date.today() +
+                        timedelta(days=stage.default_duration)
+                    )
 
-                sheet.write_number(
-                    row, 9, line.line_subtotal or 0,
-                    number_format
-                )
+        tasks = super().create(vals_list)
 
-                row += 1
+        return tasks
 
-            # Job total
-            sheet.write(row, 8, 'Total Amount', job_format)
-            sheet.write_number(
-                row, 9, job.total_amount or 0, number_format
-            )
 
-            row += 1
 
-    # Summary report without order lines
-    else:
+<odoo>
+    <record id="project_task_type_view_form_inherit_duration"
+            model="ir.ui.view">
 
-        headers = [
-            'Job Order',
-            'Job Date',
-            'Customer',
-            'Vehicle',
-            'Job Type',
-            'Mechanics',
-            'Status',
-            'Total Amount',
-        ]
+        <field name="name">project.task.type.form.duration</field>
+        <field name="model">project.task.type</field>
+        <field name="inherit_id" ref="project.task_type_edit"/>
+        <field name="arch" type="xml">
 
-        for col, heading in enumerate(headers):
-            sheet.write(row, col, heading, header_format)
+            <xpath expr="//field[@name='name']" position="after">
+                <field name="default_duration"/>
+            </xpath>
 
-        row += 1
-
-        for job in job_orders:
-
-            sheet.write(row, 0, job.sequence or '', cell_format)
-            sheet.write(row, 1, str(job.job_date or ''), cell_format)
-
-            sheet.write(
-                row, 2,
-                job.customer_id.name if job.customer_id else '',
-                cell_format
-            )
-
-            sheet.write(
-                row, 3,
-                job.vehicle_id.vin if job.vehicle_id else '',
-                cell_format
-            )
-
-            sheet.write(
-                row, 4,
-                job.job_type_id.job_type if job.job_type_id else '',
-                cell_format
-            )
-
-            sheet.write(
-                row, 5,
-                ', '.join(job.mechanic_ids.mapped('name')),
-                cell_format
-            )
-
-            sheet.write(
-                row, 6,
-                dict(job._fields['state'].selection).get(
-                    job.state, ''
-                ),
-                cell_format
-            )
-
-            sheet.write_number(
-                row, 7, job.total_amount or 0,
-                number_format
-            )
-
-            row += 1
-
-    # Finish workbook
-    workbook.close()
-
-    output.seek(0)
-    response.stream.write(output.read())
-    output.close()
+        </field>
+    </record>
+</odoo>
