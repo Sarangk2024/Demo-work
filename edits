@@ -1,55 +1,27 @@
-from odoo import models, fields
 
-
-class ProjectTaskType(models.Model):
-    _inherit = 'project.task.type'
-
-    default_duration = fields.Integer(
-        string='Default Duration (days)',
-        default=0
-    )
-
-
-from odoo import models, fields, api
-from datetime import timedelta
-
-
-class ProjectTask(models.Model):
-    _inherit = 'project.task'
-
-    @api.model_create_multi
-    def create(self, vals_list):
-
-        for vals in vals_list:
-
-            if vals.get('stage_id'):
-                stage = self.env['project.task.type'].browse(
-                    vals['stage_id']
-                )
-
-                if stage.default_duration > 0:
-                    vals['date_deadline'] = (
-                        fields.Date.today() +
-                        timedelta(days=stage.default_duration)
-                    )
-
-        tasks = super().create(vals_list)
-
-        return tasks
-
-
-
+<?xml version="1.0" encoding="UTF-8"?>
 <odoo>
-    <record id="project_task_type_view_form_inherit_duration"
-            model="ir.ui.view">
-
-        <field name="name">project.task.type.form.duration</field>
-        <field name="model">project.task.type</field>
-        <field name="inherit_id" ref="project.task_type_edit"/>
+    <record id="limit_task_form" model="ir.ui.view">
+        <field name="name">
+            limit.task.res.config.settings.view.form.inherit.project
+        </field>
+        <field name="model">res.config.settings</field>
+        <field name="inherit_id"
+               ref="project.res_config_settings_view_form"/>
         <field name="arch" type="xml">
 
-            <xpath expr="//field[@name='name']" position="after">
-                <field name="default_duration"/>
+            <xpath expr="//app[@name='project']" position="inside">
+
+                <block title="Task Limit Management"
+                       name="project_task_limit">
+
+                    <setting string="Task Limit"
+                             help="Enable or disable the task limit.">
+                        <field name="is_limit"/>
+                    </setting>
+
+                </block>
+
             </xpath>
 
         </field>
