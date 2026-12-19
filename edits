@@ -1,47 +1,79 @@
 
-# -*- coding: utf-8 -*-
-from odoo import fields, models, api
-from odoo.fields import Command
+/** @odoo-module **/
 
+import { Interaction } from "@web/public/interaction";
+import { registry } from "@web/core/registry";
 
-class SaleOrderLine(models.Model):
-    _inherit = 'sale.order.line'
+export class WorkshopForm extends Interaction {
 
-    is_associated_product = fields.Boolean(default=False)
+    static selector = ".o_workshop_form";
 
+    dynamicContent = {
+        "select[name='customer_name']": {
+            "t-on-change": () => this.filterVehicles(),
+        },
+        "select[name='job_type_name']": {
+            "t-on-change": () => this.filterBays(),
+        },
+    };
 
-class SaleOrder(models.Model):
-    _inherit = 'sale.order'
+    setup() {
+        this.customer = this.el.querySelector("[name='customer_name']");
+        this.vehicle = this.el.querySelector("[name='vehicle_name']");
+        this.jobType = this.el.querySelector("[name='job_type_name']");
+        this.bay = this.el.querySelector("[name='bay_name']");
 
-    associated_product = fields.Boolean(
-        string='Associated Product',
-        default=False
-    )
+        this.vehicles = this.vehicle
+            ? [...this.vehicle.querySelectorAll("option[data-customer-id]")]
+            : [];
 
-    @api.onchange('partner_id')
-    def _onchange_partner_id(self):
-        self.associated_product = False
-        self.order_line = self.order_line.filtered(
-            lambda line: not line.is_associated_product
-        )
+        this.bays = this.bay
+            ? [...this.bay.querySelectorAll("option[data-job-type-id]")]
+            : [];
+    }
 
-    @api.onchange('associated_product')
-    def _onchange_associated_product(self):
-        existing_products = self.order_line.mapped('product_id')
+    start() {
+        this.filterVehicles();
+        this.filterBays();
+    }
 
-        if self.associated_product and self.partner_id:
-            lines = []
-            for product in self.partner_id.associated_product_ids:
-                if product not in existing_products:
-                    lines.append(Command.create({
-                        'product_id': product.id,
-                        'product_uom_qty': 1.0,
-                        'is_associated_product': True,
-                    }))
+    filterVehicles() {
+        if (!this.customer || !this.vehicle) return;
 
-            self.order_line = lines
+        const customerId = this.customer.value;
+        const selectedVehicle = this.vehicle.value;
 
-        else:
-            self.order_line = self.order_line.filtered(
-                lambda line: not line.is_associated_product
-            )
+        this.vehicles.forEach(option => {
+            option.hidden = customerId &&
+                option.dataset.customerId !== customerId;
+        });
+
+        if (selectedVehicle &&
+            this.vehicle.selectedOptions[0].hidden) {
+            this.vehicle.value = "";
+        }
+    }
+
+    filterBays() {
+        if (!this.jobType || !this.bay) return;
+
+        const jobTypeId = this.jobType.value;
+        const selectedBay = this.bay.value;
+
+        this.bays.forEach(option => {
+            option.hidden = jobTypeId &&
+                option.dataset.jobTypeIds
+                    .split(",")
+                    .includes(jobTypeId) === false;
+        });
+
+        if (selectedBay && this.bay.selectedOptions[0].hidden) {
+            this.bay.value = "";
+        }
+    }
+}
+
+registry.category("public.interactions").add(
+    "workshop.form",
+    WorkshopForm
+);
