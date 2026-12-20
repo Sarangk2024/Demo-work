@@ -1,34 +1,64 @@
+<div class="mb-4">
+    <label for="bay_name" class="form-label">Bay</label>
+
+    <select name="bay_name" id="bay_name"
+            class="form-select" required="required">
+
+        <option value="">Choose a bay...</option>
+
+        <t t-foreach="bay_names" t-as="bay_name">
+            <option t-att-value="bay_name.id"
+                    t-att-data-job-type-ids="str(bay_name.job_type_ids.ids)">
+                <t t-out="bay_name.bay_name"/>
+            </option>
+        </t>
+
+    </select>
+</div>
+
 
 /** @odoo-module **/
 
 import { Interaction } from "@web/public/interaction";
 import { registry } from "@web/core/registry";
 
-export class WorkshopForm extends Interaction {
+export class WorkOrderFormInteraction extends Interaction {
 
-    static selector = ".o_workshop_form";
+    static selector = ".o_workshop_work_order_form";
 
     dynamicContent = {
         "select[name='customer_name']": {
             "t-on-change": () => this.filterVehicles(),
         },
+
         "select[name='job_type_name']": {
             "t-on-change": () => this.filterBays(),
         },
     };
 
     setup() {
-        this.customer = this.el.querySelector("[name='customer_name']");
-        this.vehicle = this.el.querySelector("[name='vehicle_name']");
-        this.jobType = this.el.querySelector("[name='job_type_name']");
-        this.bay = this.el.querySelector("[name='bay_name']");
+        this.customerSelect = this.el.querySelector(
+            "[name='customer_name']"
+        );
 
-        this.vehicles = this.vehicle
-            ? [...this.vehicle.options].slice(1)
+        this.vehicleSelect = this.el.querySelector(
+            "[name='vehicle_name']"
+        );
+
+        this.jobTypeSelect = this.el.querySelector(
+            "[name='job_type_name']"
+        );
+
+        this.baySelect = this.el.querySelector(
+            "[name='bay_name']"
+        );
+
+        this.vehicles = this.vehicleSelect
+            ? [...this.vehicleSelect.querySelectorAll("option[value]:not([value=''])")]
             : [];
 
-        this.bays = this.bay
-            ? [...this.bay.options].slice(1)
+        this.bays = this.baySelect
+            ? [...this.baySelect.querySelectorAll("option[value]:not([value=''])")]
             : [];
     }
 
@@ -38,87 +68,73 @@ export class WorkshopForm extends Interaction {
     }
 
     filterVehicles() {
-        if (!this.customer || !this.vehicle) return;
+        if (!this.customerSelect || !this.vehicleSelect) {
+            return;
+        }
 
-        const customerId = this.customer.value;
-        const selectedVehicle = this.vehicle.value;
+        const customerId = this.customerSelect.value;
+        const selectedVehicle = this.vehicleSelect.value;
 
-        this.vehicle.innerHTML = '<option value="">Choose a vehicle...</option>';
+        this.vehicleSelect.innerHTML =
+            '<option value="">Choose a vehicle...</option>';
 
         this.vehicles.forEach(option => {
             if (!customerId ||
                 option.dataset.customerId === customerId) {
-                this.vehicle.appendChild(option.cloneNode(true));
+
+                this.vehicleSelect.appendChild(
+                    option.cloneNode(true)
+                );
             }
         });
 
-        this.vehicle.value = this.vehicles.some(option =>
+        const vehicleExists = this.vehicles.some(option =>
             option.value === selectedVehicle &&
             (!customerId || option.dataset.customerId === customerId)
-        ) ? selectedVehicle : "";
+        );
+
+        this.vehicleSelect.value = vehicleExists ? selectedVehicle : "";
     }
 
     filterBays() {
-        if (!this.jobType || !this.bay) return;
+        if (!this.jobTypeSelect || !this.baySelect) {
+            return;
+        }
 
-        const jobTypeId = this.jobType.value;
-        const selectedBay = this.bay.value;
+        const jobTypeId = this.jobTypeSelect.value;
+        const selectedBay = this.baySelect.value;
 
-        this.bay.innerHTML = '<option value="">Choose a bay...</option>';
+        this.baySelect.innerHTML =
+            '<option value="">Choose a bay...</option>';
 
         this.bays.forEach(option => {
-            const jobTypes = option.dataset.jobTypeIds.split(",");
 
-            if (!jobTypeId || jobTypes.includes(jobTypeId)) {
-                this.bay.appendChild(option.cloneNode(true));
+            const jobTypeIds =
+                (option.dataset.jobTypeIds.match(/\d+/g) || []);
+
+            if (!jobTypeId || jobTypeIds.includes(jobTypeId)) {
+                this.baySelect.appendChild(
+                    option.cloneNode(true)
+                );
             }
         });
 
-        this.bay.value = this.bays.some(option =>
-            option.value === selectedBay &&
-            (!jobTypeId ||
-                option.dataset.jobTypeIds.split(",").includes(jobTypeId))
-        ) ? selectedBay : "";
+        const bayExists = this.bays.some(option => {
+            const jobTypeIds =
+                (option.dataset.jobTypeIds.match(/\d+/g) || []);
+
+            return option.value === selectedBay &&
+                (!jobTypeId || jobTypeIds.includes(jobTypeId));
+        });
+
+        this.baySelect.value = bayExists ? selectedBay : "";
     }
 }
 
-registry.category("public.interactions").add(
-    "workshop.form",
-    WorkshopForm
-);
+registry
+    .category("public.interactions")
+    .add("workshop.work_order_form_interaction", WorkOrderFormInteraction);
 
 
 
-
-<select name="vehicle_name"
-        id="vehicle_name"
-        class="form-select"
-        required="required">
-
-    <option value="">Choose a vehicle...</option>
-
-    <t t-foreach="vehicles" t-as="vehicle">
-        <option t-att-value="vehicle.id"
-                t-att-data-customer-id="vehicle.owner_id.id">
-            <t t-out="vehicle.license_plate"/>
-        </option>
-    </t>
-</select>
-
-
-<select name="bay_name"
-        id="bay_name"
-        class="form-select"
-        required="required">
-
-    <option value="">Choose a bay...</option>
-
-    <t t-foreach="bay_names" t-as="bay_name">
-        <option t-att-value="bay_name.id"
-                t-att-data-job-type-ids="','.join(map(str, bay_name.job_type_ids.ids))">
-            <t t-out="bay_name.bay_name"/>
-        </option>
-    </t>
-</select>
-
-
+domain="[('job_type_ids', 'in', [job_type_id])] if job_type_id else []"
