@@ -24,11 +24,11 @@ export class WorkshopForm extends Interaction {
         this.bay = this.el.querySelector("[name='bay_name']");
 
         this.vehicles = this.vehicle
-            ? [...this.vehicle.querySelectorAll("option[data-customer-id]")]
+            ? [...this.vehicle.options].slice(1)
             : [];
 
         this.bays = this.bay
-            ? [...this.bay.querySelectorAll("option[data-job-type-id]")]
+            ? [...this.bay.options].slice(1)
             : [];
     }
 
@@ -43,15 +43,19 @@ export class WorkshopForm extends Interaction {
         const customerId = this.customer.value;
         const selectedVehicle = this.vehicle.value;
 
+        this.vehicle.innerHTML = '<option value="">Choose a vehicle...</option>';
+
         this.vehicles.forEach(option => {
-            option.hidden = customerId &&
-                option.dataset.customerId !== customerId;
+            if (!customerId ||
+                option.dataset.customerId === customerId) {
+                this.vehicle.appendChild(option.cloneNode(true));
+            }
         });
 
-        if (selectedVehicle &&
-            this.vehicle.selectedOptions[0].hidden) {
-            this.vehicle.value = "";
-        }
+        this.vehicle.value = this.vehicles.some(option =>
+            option.value === selectedVehicle &&
+            (!customerId || option.dataset.customerId === customerId)
+        ) ? selectedVehicle : "";
     }
 
     filterBays() {
@@ -60,16 +64,21 @@ export class WorkshopForm extends Interaction {
         const jobTypeId = this.jobType.value;
         const selectedBay = this.bay.value;
 
+        this.bay.innerHTML = '<option value="">Choose a bay...</option>';
+
         this.bays.forEach(option => {
-            option.hidden = jobTypeId &&
-                option.dataset.jobTypeIds
-                    .split(",")
-                    .includes(jobTypeId) === false;
+            const jobTypes = option.dataset.jobTypeIds.split(",");
+
+            if (!jobTypeId || jobTypes.includes(jobTypeId)) {
+                this.bay.appendChild(option.cloneNode(true));
+            }
         });
 
-        if (selectedBay && this.bay.selectedOptions[0].hidden) {
-            this.bay.value = "";
-        }
+        this.bay.value = this.bays.some(option =>
+            option.value === selectedBay &&
+            (!jobTypeId ||
+                option.dataset.jobTypeIds.split(",").includes(jobTypeId))
+        ) ? selectedBay : "";
     }
 }
 
@@ -77,3 +86,39 @@ registry.category("public.interactions").add(
     "workshop.form",
     WorkshopForm
 );
+
+
+
+
+<select name="vehicle_name"
+        id="vehicle_name"
+        class="form-select"
+        required="required">
+
+    <option value="">Choose a vehicle...</option>
+
+    <t t-foreach="vehicles" t-as="vehicle">
+        <option t-att-value="vehicle.id"
+                t-att-data-customer-id="vehicle.owner_id.id">
+            <t t-out="vehicle.license_plate"/>
+        </option>
+    </t>
+</select>
+
+
+<select name="bay_name"
+        id="bay_name"
+        class="form-select"
+        required="required">
+
+    <option value="">Choose a bay...</option>
+
+    <t t-foreach="bay_names" t-as="bay_name">
+        <option t-att-value="bay_name.id"
+                t-att-data-job-type-ids="','.join(map(str, bay_name.job_type_ids.ids))">
+            <t t-out="bay_name.bay_name"/>
+        </option>
+    </t>
+</select>
+
+
