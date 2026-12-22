@@ -1,26 +1,8 @@
-<div class="mb-4">
-    <label for="bay_name" class="form-label">Bay</label>
-
-    <select name="bay_name" id="bay_name"
-            class="form-select" required="required">
-
-        <option value="">Choose a bay...</option>
-
-        <t t-foreach="bay_names" t-as="bay_name">
-            <option t-att-value="bay_name.id"
-                    t-att-data-job-type-ids="str(bay_name.job_type_ids.ids)">
-                <t t-out="bay_name.bay_name"/>
-            </option>
-        </t>
-
-    </select>
-</div>
-
 
 /** @odoo-module **/
 
-import { Interaction } from "@web/public/interaction";
-import { registry } from "@web/core/registry";
+import {Interaction} from "@web/public/interaction";
+import {registry} from "@web/core/registry";
 
 export class WorkOrderFormInteraction extends Interaction {
 
@@ -30,28 +12,25 @@ export class WorkOrderFormInteraction extends Interaction {
         "select[name='customer_name']": {
             "t-on-change": () => this.filterVehicles(),
         },
-
         "select[name='job_type_name']": {
             "t-on-change": () => this.filterBays(),
+        },
+        "input[name='appointment_date_start']": {
+            "t-on-change": () => this.checkDate(),
+        },
+        "input[name='appointment_date_end']": {
+            "t-on-change": () => this.checkDate(),
         },
     };
 
     setup() {
-        this.customerSelect = this.el.querySelector(
-            "[name='customer_name']"
-        );
+        this.customerSelect = this.el.querySelector("[name='customer_name']");
+        this.vehicleSelect = this.el.querySelector("[name='vehicle_name']");
+        this.jobTypeSelect = this.el.querySelector("[name='job_type_name']");
+        this.baySelect = this.el.querySelector("[name='bay_name']");
 
-        this.vehicleSelect = this.el.querySelector(
-            "[name='vehicle_name']"
-        );
-
-        this.jobTypeSelect = this.el.querySelector(
-            "[name='job_type_name']"
-        );
-
-        this.baySelect = this.el.querySelector(
-            "[name='bay_name']"
-        );
+        this.dateStartSelect = this.el.querySelector("[name='appointment_date_start']");
+        this.dateEndSelect = this.el.querySelector("[name='appointment_date_end']");
 
         this.vehicles = this.vehicleSelect
             ? [...this.vehicleSelect.querySelectorAll("option[value]:not([value=''])")]
@@ -60,14 +39,55 @@ export class WorkOrderFormInteraction extends Interaction {
         this.bays = this.baySelect
             ? [...this.baySelect.querySelectorAll("option[value]:not([value=''])")]
             : [];
+
+        this.dateStartError = this.el.querySelector(".date-start-error");
+        this.dateEndError = this.el.querySelector(".date-end-error");
     }
 
     start() {
         this.filterVehicles();
         this.filterBays();
+        this.checkDate();
+    }
+
+    checkDate() {
+
+        // Appointment form only
+        if (!this.dateStartSelect || !this.dateEndSelect) {
+            return;
+        }
+
+        const startDate = this.dateStartSelect.value;
+        const endDate = this.dateEndSelect.value;
+
+        const today = new Date();
+        const formattedToday =
+            today.getFullYear() + "-" +
+            String(today.getMonth() + 1).padStart(2, "0") + "-" +
+            String(today.getDate()).padStart(2, "0");
+
+        let startError = "";
+        let endError = "";
+
+        if (startDate && startDate < formattedToday) {
+            startError = "Start date cannot be in the past";
+        }
+
+        if (endDate && startDate && endDate < startDate) {
+            endError = "End date must be after start date";
+        }
+
+        if (this.dateStartError) {
+            this.dateStartError.textContent = startError;
+        }
+
+        if (this.dateEndError) {
+            this.dateEndError.textContent = endError;
+        }
     }
 
     filterVehicles() {
+
         if (!this.customerSelect || !this.vehicleSelect) {
             return;
         }
@@ -79,6 +99,7 @@ export class WorkOrderFormInteraction extends Interaction {
             '<option value="">Choose a vehicle...</option>';
 
         this.vehicles.forEach(option => {
+
             if (!customerId ||
                 option.dataset.customerId === customerId) {
 
@@ -97,6 +118,7 @@ export class WorkOrderFormInteraction extends Interaction {
     }
 
     filterBays() {
+
         if (!this.jobTypeSelect || !this.baySelect) {
             return;
         }
@@ -110,9 +132,10 @@ export class WorkOrderFormInteraction extends Interaction {
         this.bays.forEach(option => {
 
             const jobTypeIds =
-                (option.dataset.jobTypeIds.match(/\d+/g) || []);
+                (option.dataset.jobTypeIds || "").match(/\d+/g) || [];
 
             if (!jobTypeId || jobTypeIds.includes(jobTypeId)) {
+
                 this.baySelect.appendChild(
                     option.cloneNode(true)
                 );
@@ -120,8 +143,9 @@ export class WorkOrderFormInteraction extends Interaction {
         });
 
         const bayExists = this.bays.some(option => {
+
             const jobTypeIds =
-                (option.dataset.jobTypeIds.match(/\d+/g) || []);
+                (option.dataset.jobTypeIds || "").match(/\d+/g) || [];
 
             return option.value === selectedBay &&
                 (!jobTypeId || jobTypeIds.includes(jobTypeId));
@@ -137,4 +161,10 @@ registry
 
 
 
-domain="[('job_type_ids', 'in', [job_type_id])] if job_type_id else []"
+
+<span class="error date-start-error"></span>
+<span class="error date-end-error"></span>
+
+
+
+
