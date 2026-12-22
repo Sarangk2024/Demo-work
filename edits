@@ -1,170 +1,74 @@
+ views/snippets/s_workshop_services.xml.
 
-/** @odoo-module **/
 
-import {Interaction} from "@web/public/interaction";
-import {registry} from "@web/core/registry";
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="s_workshop_services" name="Workshop Services">
+        <section class="s_workshop_services pt-5 pb-5">
+            <div class="container">
+                <h2 class="text-center mb-4">
+                    Our Workshop Services
+                </h2>
 
-export class WorkOrderFormInteraction extends Interaction {
+                <div class="row">
+                    <div class="col-lg-4">
+                        <div class="card p-4">
+                            <h4>General Service</h4>
+                            <p>Complete vehicle maintenance.</p>
+                        </div>
+                    </div>
 
-    static selector = ".o_workshop_work_order_form";
+                    <div class="col-lg-4">
+                        <div class="card p-4">
+                            <h4>Engine Repair</h4>
+                            <p>Professional engine repair services.</p>
+                        </div>
+                    </div>
 
-    dynamicContent = {
-        "select[name='customer_name']": {
-            "t-on-change": () => this.filterVehicles(),
-        },
-        "select[name='job_type_name']": {
-            "t-on-change": () => this.filterBays(),
-        },
-        "input[name='appointment_date_start']": {
-            "t-on-change": () => this.checkDate(),
-        },
-        "input[name='appointment_date_end']": {
-            "t-on-change": () => this.checkDate(),
-        },
-    };
-
-    setup() {
-        this.customerSelect = this.el.querySelector("[name='customer_name']");
-        this.vehicleSelect = this.el.querySelector("[name='vehicle_name']");
-        this.jobTypeSelect = this.el.querySelector("[name='job_type_name']");
-        this.baySelect = this.el.querySelector("[name='bay_name']");
-
-        this.dateStartSelect = this.el.querySelector("[name='appointment_date_start']");
-        this.dateEndSelect = this.el.querySelector("[name='appointment_date_end']");
-
-        this.vehicles = this.vehicleSelect
-            ? [...this.vehicleSelect.querySelectorAll("option[value]:not([value=''])")]
-            : [];
-
-        this.bays = this.baySelect
-            ? [...this.baySelect.querySelectorAll("option[value]:not([value=''])")]
-            : [];
-
-        this.dateStartError = this.el.querySelector(".date-start-error");
-        this.dateEndError = this.el.querySelector(".date-end-error");
-    }
-
-    start() {
-        this.filterVehicles();
-        this.filterBays();
-        this.checkDate();
-    }
-
-    checkDate() {
-
-        // Appointment form only
-        if (!this.dateStartSelect || !this.dateEndSelect) {
-            return;
-        }
-
-        const startDate = this.dateStartSelect.value;
-        const endDate = this.dateEndSelect.value;
-
-        const today = new Date();
-        const formattedToday =
-            today.getFullYear() + "-" +
-            String(today.getMonth() + 1).padStart(2, "0") + "-" +
-            String(today.getDate()).padStart(2, "0");
-
-        let startError = "";
-        let endError = "";
-
-        if (startDate && startDate < formattedToday) {
-            startError = "Start date cannot be in the past";
-        }
-
-        if (endDate && startDate && endDate < startDate) {
-            endError = "End date must be after start date";
-        }
-
-        if (this.dateStartError) {
-            this.dateStartError.textContent = startError;
-        }
-
-        if (this.dateEndError) {
-            this.dateEndError.textContent = endError;
-        }
-    }
-
-    filterVehicles() {
-
-        if (!this.customerSelect || !this.vehicleSelect) {
-            return;
-        }
-
-        const customerId = this.customerSelect.value;
-        const selectedVehicle = this.vehicleSelect.value;
-
-        this.vehicleSelect.innerHTML =
-            '<option value="">Choose a vehicle...</option>';
-
-        this.vehicles.forEach(option => {
-
-            if (!customerId ||
-                option.dataset.customerId === customerId) {
-
-                this.vehicleSelect.appendChild(
-                    option.cloneNode(true)
-                );
-            }
-        });
-
-        const vehicleExists = this.vehicles.some(option =>
-            option.value === selectedVehicle &&
-            (!customerId || option.dataset.customerId === customerId)
-        );
-
-        this.vehicleSelect.value = vehicleExists ? selectedVehicle : "";
-    }
-
-    filterBays() {
-
-        if (!this.jobTypeSelect || !this.baySelect) {
-            return;
-        }
-
-        const jobTypeId = this.jobTypeSelect.value;
-        const selectedBay = this.baySelect.value;
-
-        this.baySelect.innerHTML =
-            '<option value="">Choose a bay...</option>';
-
-        this.bays.forEach(option => {
-
-            const jobTypeIds =
-                (option.dataset.jobTypeIds || "").match(/\d+/g) || [];
-
-            if (!jobTypeId || jobTypeIds.includes(jobTypeId)) {
-
-                this.baySelect.appendChild(
-                    option.cloneNode(true)
-                );
-            }
-        });
-
-        const bayExists = this.bays.some(option => {
-
-            const jobTypeIds =
-                (option.dataset.jobTypeIds || "").match(/\d+/g) || [];
-
-            return option.value === selectedBay &&
-                (!jobTypeId || jobTypeIds.includes(jobTypeId));
-        });
-
-        this.baySelect.value = bayExists ? selectedBay : "";
-    }
-}
-
-registry
-    .category("public.interactions")
-    .add("workshop.work_order_form_interaction", WorkOrderFormInteraction);
+                    <div class="col-lg-4">
+                        <div class="card p-4">
+                            <h4>Vehicle Inspection</h4>
+                            <p>Complete vehicle inspection.</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+    </template>
+</odoo>
 
 
 
-
-<span class="error date-start-error"></span>
-<span class="error date-end-error"></span>
+ views/snippets/snippets.xml.
 
 
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <template id="workshop_snippets"
+              inherit_id="website.snippets"
+              name="Workshop Snippets">
+
+        <xpath expr="//snippets[@id='snippet_groups']/*[1]"
+               position="before">
+
+            <t snippet-group="workshop"
+               t-snippet="website.s_snippet_group"
+               string="Workshop"/>
+
+        </xpath>
+
+        <xpath expr="//snippets[@id='snippet_structure']/*[1]"
+               position="before">
+
+            <t t-snippet="workshop.s_workshop_services"
+               string="Workshop Services"
+               group="workshop">
+                <keywords>Workshop Services Vehicle Repair</keywords>
+            </t>
+
+        </xpath>
+
+    </template>
+</odoo>
 
 
