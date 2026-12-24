@@ -1,74 +1,145 @@
- views/snippets/s_workshop_services.xml.
+
+/** @odoo-module **/
+
+import { Interaction } from "@web/public/interaction";
+import { registry } from "@web/core/registry";
+import { rpc } from "@web/core/network/rpc";
+import { renderToElement } from "@web/core/utils/render";
+
+export class GetTopVehicle extends Interaction {
+    static selector = ".s_workshop_top_vehilce";
+
+    async willStart() {
+        this.result = await rpc("/get_top_vehicle", {});
+    }
+
+    start() {
+        if (this.result && this.result.vehicles.length) {
+            const chunks = _.chunk(this.result.vehicles, 3);
+            chunks[0].is_active = true;
+
+            this.el.replaceChildren(
+                renderToElement("workshop.top_vehicle", {
+                    chunks: chunks,
+                })
+            );
+        }
+    }
+}
+
+registry.category("public.interactions").add("get_top_vehicle", GetTopVehicle);
 
 
-<?xml version="1.0" encoding="utf-8"?>
-<odoo>
-    <template id="s_workshop_services" name="Workshop Services">
-        <section class="s_workshop_services pt-5 pb-5">
-            <div class="container">
-                <h2 class="text-center mb-4">
-                    Our Workshop Services
-                </h2>
 
-                <div class="row">
-                    <div class="col-lg-4">
-                        <div class="card p-4">
-                            <h4>General Service</h4>
-                            <p>Complete vehicle maintenance.</p>
+<?xml version="1.0" encoding="UTF-8" ?>
+<templates xml:space="preserve">
+
+    <t t-name="workshop.top_vehicle">
+
+        <div class="container">
+            <br/>
+            <h3 class="section_heading">Top Vehicles</h3>
+
+            <div class="categories_wrapper">
+                <div class="categories">
+                    <div class="row">
+
+                        <div id="vehicleCarousel"
+                             class="carousel slide"
+                             data-bs-ride="carousel"
+                             t-if="chunks">
+
+                            <div class="carousel-inner py-2">
+
+                                <t t-foreach="chunks" t-as="chunk">
+
+                                    <div t-attf-class="carousel-item #{chunk.is_active and 'active' or ''}">
+
+                                        <div class="row">
+
+                                            <t t-foreach="chunk" t-as="vehicle">
+
+                                                <div class="col-lg-4 col-md-6 mb-3">
+
+                                                    <a t-attf-href="/workshop/vehicle/#{vehicle.id}"
+                                                       class="text-decoration-none text-dark">
+
+                                                        <div class="card p-4 h-100 shadow-sm new">
+
+                                                            <img t-att-src="vehicle.image_url"
+                                                                 t-att-alt="vehicle.name"
+                                                                 class="card-img-top mb-3 rounded"
+                                                                 style="height: 180px; object-fit: cover;"/>
+
+                                                            <h5 class="mb-1">
+                                                                <t t-out="vehicle.name"/>
+                                                                <span>
+                                                                    <i class="oi oi-star text-warning ms-1"/>
+                                                                </span>
+                                                            </h5>
+
+                                                            <small class="text-muted">
+                                                                Services:
+                                                                <t t-out="vehicle.count"/>
+                                                            </small>
+
+                                                            <small class="text-muted">
+                                                                Odometer:
+                                                                <t t-out="vehicle.odometer"/> KM
+                                                            </small>
+
+                                                        </div>
+
+                                                    </a>
+
+                                                </div>
+
+                                            </t>
+
+                                        </div>
+
+                                    </div>
+
+                                </t>
+
+                            </div>
+
+                            <t t-if="chunks.length > 1">
+
+                                <button class="carousel-control-prev"
+                                        type="button"
+                                        data-bs-target="#vehicleCarousel"
+                                        data-bs-slide="prev"
+                                        style="width: 4%; left: -4%;">
+
+                                    <span class="carousel-control-prev-icon bg-dark rounded-circle p-2"
+                                          aria-hidden="true"/>
+                                    <span class="visually-hidden">Previous</span>
+
+                                </button>
+
+                                <button class="carousel-control-next"
+                                        type="button"
+                                        data-bs-target="#vehicleCarousel"
+                                        data-bs-slide="next"
+                                        style="width: 4%; right: -4%;">
+
+                                    <span class="carousel-control-next-icon bg-dark rounded-circle p-2"
+                                          aria-hidden="true"/>
+                                    <span class="visually-hidden">Next</span>
+
+                                </button>
+
+                            </t>
+
                         </div>
-                    </div>
 
-                    <div class="col-lg-4">
-                        <div class="card p-4">
-                            <h4>Engine Repair</h4>
-                            <p>Professional engine repair services.</p>
-                        </div>
-                    </div>
-
-                    <div class="col-lg-4">
-                        <div class="card p-4">
-                            <h4>Vehicle Inspection</h4>
-                            <p>Complete vehicle inspection.</p>
-                        </div>
                     </div>
                 </div>
             </div>
-        </section>
-    </template>
-</odoo>
+        </div>
 
+    </t>
 
-
- views/snippets/snippets.xml.
-
-
-<?xml version="1.0" encoding="utf-8"?>
-<odoo>
-    <template id="workshop_snippets"
-              inherit_id="website.snippets"
-              name="Workshop Snippets">
-
-        <xpath expr="//snippets[@id='snippet_groups']/*[1]"
-               position="before">
-
-            <t snippet-group="workshop"
-               t-snippet="website.s_snippet_group"
-               string="Workshop"/>
-
-        </xpath>
-
-        <xpath expr="//snippets[@id='snippet_structure']/*[1]"
-               position="before">
-
-            <t t-snippet="workshop.s_workshop_services"
-               string="Workshop Services"
-               group="workshop">
-                <keywords>Workshop Services Vehicle Repair</keywords>
-            </t>
-
-        </xpath>
-
-    </template>
-</odoo>
-
+</templates>
 
