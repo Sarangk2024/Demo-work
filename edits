@@ -1,18 +1,41 @@
-/** @odoo-module **/
+from odoo import models
 
-import { PosOrderline } from "@point_of_sale/app/models/pos_order_line";
-import { patch } from "@web/core/utils/patch";
 
-patch(PosOrderline.prototype, {
-    getDisplayData() {
-        const result = super.getDisplayData(...arguments);
+class PosOrderReceipt(models.AbstractModel):
+    _inherit = 'pos.order.receipt'
 
-        result.spare_type = this.product_id.product_tmpl_id.spare_type;
+    def _order_receipt_generate_line_data(self):
+        lines_data = super()._order_receipt_generate_line_data()
 
-        return result;
-    },
-});
+        selection = dict(
+            self.env['product.template']
+            .fields_get(['spare_type'])['spare_type']['selection']
+        )
 
-<div name="product-name"
-     class="name text-large"
-     t-out="line['product_data']['display_name']"/>
+        for line, line_data in zip(self.lines, lines_data):
+            product_tmpl = line.product_id.product_tmpl_id
+
+            line_data['spare_type'] = selection.get(
+                product_tmpl.spare_type, ''
+            )
+
+        return lines_data
+
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+
+    <template id="pos_orderline_receipt_spare_type"
+              inherit_id="point_of_sale.pos_orderline_receipt_information">
+
+        <xpath expr="//div[@name='product-name']" position="after">
+
+            <div t-if="line.get('spare_type')" class="text-small">
+                <strong>Spare Type: </strong>
+                <span t-out="line['spare_type']"/>
+            </div>
+
+        </xpath>
+
+    </template>
+
+</odoo>
