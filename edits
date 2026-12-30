@@ -1,35 +1,170 @@
-<?xml version="1.0" encoding="UTF-8" ?>
-<templates id="template" xml:space="preserve">
 
-    <t t-name="workshop.ProductCard"
-       t-inherit="point_of_sale.ProductCard"
-       t-inherit-mode="extension">
+from odoo import api, fields, models
 
-        <xpath expr="//span[hasclass('price-extra')]" position="after">
-            <t t-if="this.props.product.spare_type">
-                <span class="ms-2">Type:
-                    <t t-if="this.props.product.spare_type == 'genuine'">Genuine</t>
-                    <t t-if="this.props.product.spare_type == 'oem_oes'">OEM/OES</t>
-                    <t t-if="this.props.product.spare_type == 'aftermarket'">Aftermarket</t>
-                </span>
-            </t>
-        </xpath>
-    </t>
 
-    <t t-name="workshop.Orderline"
-       t-inherit="point_of_sale.Orderline"
-       t-inherit-mode="extension">
+class PosConfig(models.Model):
+    _inherit = 'pos.config'
 
-        <xpath expr="//div[hasclass('product-name')]" position="inside">
-            <t t-if="this.props.line">
-                <t t-set="vals" t-value="this.lineScreenValues"/>
-                <span class="badge text-bg-primary ms-2">
-                    <t t-if="vals.spare_type == 'genuine'">Genuine</t>
-                    <t t-if="vals.spare_type == 'oem_oes'">OEM/OES</t>
-                    <t t-if="vals.spare_type == 'aftermarket'">Aftermarket</t>
-                </span>
-            </t>
-        </xpath>
-    </t>
+    enable_category_discount = fields.Boolean(
+        string="Enable Category-Wise Discount",
+        default=True
+    )
 
-</templates>
+    @api.model
+    def _load_pos_data_fields(self, config_id):
+        result = super()._load_pos_data_fields(config_id)
+        result.append('enable_category_discount')
+        return result
+
+
+from odoo import api, fields, models, _
+from odoo.exceptions import ValidationError
+
+
+class PosCategory(models.Model):
+    _inherit = 'pos.category'
+
+    discount_percentage = fields.Float(
+        string="Discount (%)",
+        default=0.0,
+        help="Maximum discount percentage allowed for this category."
+    )
+
+    @api.constrains('discount_percentage')
+    def _check_discount_percentage(self):
+        for category in self:
+            if category.discount_percentage < 0 or category.discount_percentage > 100:
+                raise ValidationError(
+                    _("Discount percentage must be between 0 and 100.")
+                )
+
+    @api.model
+    def _load_pos_data_fields(self, config_id):
+        result = super()._load_pos_data_fields(config_id)
+        result.append('discount_percentage')
+        return result
+
+
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+
+    <record id="pos_config_view_form_category_discount"
+            model="ir.ui.view">
+
+        <field name="name">pos.config.form.category.discount</field>
+
+        <field name="model">pos.config</field>
+
+        <field name="inherit_id"
+               ref="point_of_sale.pos_config_view_form"/>
+
+        <field name="arch" type="xml">
+
+            <xpath expr="//form" position="inside">
+
+                <group string="Discount Control">
+                    <field name="enable_category_discount"/>
+                </group>
+
+            </xpath>
+
+        </field>
+    </record>
+
+</odoo>
+
+
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo>
+
+    <record id="pos_category_form_discount_inherit"
+            model="ir.ui.view">
+
+        <field name="name">pos.category.form.discount</field>
+
+        <field name="model">pos.category</field>
+
+        <field name="inherit_id"
+               ref="point_of_sale.product_pos_category_form_view"/>
+
+        <field name="arch" type="xml">
+
+            <xpath expr="//field[@name='name']" position="after">
+
+                <field name="discount_percentage"/>
+
+            </xpath>
+
+        </field>
+    </record>
+
+</odoo>
+
+
+/** @odoo-module **/
+
+import { PosStore } from "@point_of_sale/app/services/pos_store";
+import { patch } from "@web/core/utils/patch";
+import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
+import { _t } from "@web/core/l10n/translation";
+
+patch(PosStore.prototype, {
+    async setDiscountFromUI(line, discount) {
+
+        const config = this.config;
+
+        // If category-wise discount is disabled,
+        // use the normal Odoo discount functionality.
+        if (!config.enable_category_discount) {
+            for (const comboLine of line.combo_line_ids) {
+                comboLine.setDiscount(discount);
+            }
+            line.setDiscount(discount);
+            return;
+        }
+
+        // Get the POS categories of the selected product.
+        const categories = line.product_id.pos_categ_ids || [];
+
+        if (!categories.length) {
+            for (const comboLine of line.combo_line_ids) {
+                comboLine.setDiscount(discount);
+            }
+            line.setDiscount(discount);
+            return;
+        }
+
+        // Find the category with the lowest allowed discount.
+        const category = categories.reduce((lowest, current) => {
+            return current.discount_percentage <
+                lowest.discount_percentage ? current : lowest;
+        });
+
+        const maxDiscount = category.discount_percentage || 0;
+
+        // Check requested discount.
+        if (discount > maxDiscount) {
+
+            this.dialog.add(AlertDialog, {
+                title: _t("Discount Not Allowed"),
+                body: _t(
+                    "The maximum allowed discount for %(category)s is %(discount)s%%.",
+                    {
+                        category: category.name,
+                        discount: maxDiscount,
+                    }
+                ),
+            });
+
+            // Do not apply the invalid discount.
+            return;
+        }
+
+        // Apply valid discount.
+        for (const comboLine of line.combo_line_ids) {
+            comboLine.setDiscount(discount);
+        }
+
+        line.setDiscount(discount);
+    },
+});
