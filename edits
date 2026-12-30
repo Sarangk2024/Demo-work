@@ -1,41 +1,45 @@
-from odoo import models
+import { patch } from "@web/core/utils/patch";
+import { Orderline } from "@point_of_sale/app/components/orderline/orderline";
 
+patch(Orderline.prototype, {
+    get lineScreenValues() {
+        const values = super.lineScreenValues;
 
-class PosOrderReceipt(models.AbstractModel):
-    _inherit = 'pos.order.receipt'
+        if (!Object.keys(values).length) {
+            return values;
+        }
 
-    def _order_receipt_generate_line_data(self):
-        lines_data = super()._order_receipt_generate_line_data()
+        values.spare_type = this.line.product_id.spare_type || '';
 
-        selection = dict(
-            self.env['product.template']
-            .fields_get(['spare_type'])['spare_type']['selection']
-        )
+        return values;
+    },
+});
 
-        for line, line_data in zip(self.lines, lines_data):
-            product_tmpl = line.product_id.product_tmpl_id
-
-            line_data['spare_type'] = selection.get(
-                product_tmpl.spare_type, ''
-            )
-
-        return lines_data
 
 <?xml version="1.0" encoding="UTF-8"?>
 <odoo>
 
-    <template id="pos_orderline_receipt_spare_type"
+    <template id="workshop_pos_orderline_receipt_information_inherit"
               inherit_id="point_of_sale.pos_orderline_receipt_information">
 
-        <xpath expr="//div[@name='product-name']" position="after">
+        <xpath expr="//span[@name='standard-unit-price']" position="before">
 
-            <div t-if="line.get('spare_type')" class="text-small">
-                <strong>Spare Type: </strong>
-                <span t-out="line['spare_type']"/>
-            </div>
+            <t t-set="val" t-value="line['spare_type']"/>
+
+            <span class="badge text-bg-primary ms-2"
+                  name="spare-type"
+                  t-if="line['spare_type']">
+
+                <t t-if="val == 'genuine'">Genuine</t>
+                <t t-if="val == 'oem_oes'">OEM/OES</t>
+                <t t-if="val == 'aftermarket'">Aftermarket</t>
+
+            </span>
+            <br/>
 
         </xpath>
-
     </template>
 
 </odoo>
+
+
