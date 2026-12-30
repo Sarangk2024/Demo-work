@@ -1,45 +1,35 @@
-import { patch } from "@web/core/utils/patch";
-import { Orderline } from "@point_of_sale/app/components/orderline/orderline";
+<?xml version="1.0" encoding="UTF-8" ?>
+<templates id="template" xml:space="preserve">
 
-patch(Orderline.prototype, {
-    get lineScreenValues() {
-        const values = super.lineScreenValues;
+    <t t-name="workshop.ProductCard"
+       t-inherit="point_of_sale.ProductCard"
+       t-inherit-mode="extension">
 
-        if (!Object.keys(values).length) {
-            return values;
-        }
-
-        values.spare_type = this.line.product_id.spare_type || '';
-
-        return values;
-    },
-});
-
-
-<?xml version="1.0" encoding="UTF-8"?>
-<odoo>
-
-    <template id="workshop_pos_orderline_receipt_information_inherit"
-              inherit_id="point_of_sale.pos_orderline_receipt_information">
-
-        <xpath expr="//span[@name='standard-unit-price']" position="before">
-
-            <t t-set="val" t-value="line['spare_type']"/>
-
-            <span class="badge text-bg-primary ms-2"
-                  name="spare-type"
-                  t-if="line['spare_type']">
-
-                <t t-if="val == 'genuine'">Genuine</t>
-                <t t-if="val == 'oem_oes'">OEM/OES</t>
-                <t t-if="val == 'aftermarket'">Aftermarket</t>
-
-            </span>
-            <br/>
-
+        <xpath expr="//span[hasclass('price-extra')]" position="after">
+            <t t-if="this.props.product.spare_type">
+                <span class="ms-2">Type:
+                    <t t-if="this.props.product.spare_type == 'genuine'">Genuine</t>
+                    <t t-if="this.props.product.spare_type == 'oem_oes'">OEM/OES</t>
+                    <t t-if="this.props.product.spare_type == 'aftermarket'">Aftermarket</t>
+                </span>
+            </t>
         </xpath>
-    </template>
+    </t>
 
-</odoo>
+    <t t-name="workshop.Orderline"
+       t-inherit="point_of_sale.Orderline"
+       t-inherit-mode="extension">
 
+        <xpath expr="//div[hasclass('product-name')]" position="inside">
+            <t t-if="this.props.line">
+                <t t-set="vals" t-value="this.lineScreenValues"/>
+                <span class="badge text-bg-primary ms-2">
+                    <t t-if="vals.spare_type == 'genuine'">Genuine</t>
+                    <t t-if="vals.spare_type == 'oem_oes'">OEM/OES</t>
+                    <t t-if="vals.spare_type == 'aftermarket'">Aftermarket</t>
+                </span>
+            </t>
+        </xpath>
+    </t>
 
+</templates>
