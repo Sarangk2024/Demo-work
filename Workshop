@@ -1,129 +1,73 @@
 
 /** @odoo-module **/
 
-import {Interaction} from "@web/public/interaction";
-import {registry} from "@web/core/registry";
+import { PosStore } from "@point_of_sale/app/services/pos_store";
+import { patch } from "@web/core/utils/patch";
+import { AlertDialog } from "@web/core/confirmation_dialog/confirmation_dialog";
+import { _t } from "@web/core/l10n/translation";
 
-export class WorkOrderFormInteraction extends Interaction {
+patch(PosStore.prototype, {
+    async setDiscountFromUI(line, discount) {
 
-    static selector = ".o_workshop_work_order_form";
-
-    dynamicContent = {
-        "select[name='customer_name']": {
-            "t-on-change": () => this.filterVehicles(),
-        },
-        "select[name='job_type_name']": {
-            "t-on-change": () => this.filterBays(),
-        },
-        "input[name='appointment_date_start']": {
-            "t-on-change": () => this.checkDate(),
-        },
-        "input[name='appointment_date_end']": {
-            "t-on-change": () => this.checkDate(),
-        },
-    };
-
-    setup() {
-        this.customerSelect = this.el.querySelector("[name='customer_name']");
-        this.vehicleSelect = this.el.querySelector("[name='vehicle_name']");
-        this.jobTypeSelect = this.el.querySelector("[name='job_type_name']");
-        this.baySelect = this.el.querySelector("[name='bay_name']");
-
-        this.dateStartSelect = this.el.querySelector("[name='appointment_date_start']");
-        this.dateEndSelect = this.el.querySelector("[name='appointment_date_end']");
-
-        this.vehicles = this.vehicleSelect
-            ? [...this.vehicleSelect.querySelectorAll("option[value]:not([value=''])")]
-            : [];
-
-        this.bays = this.baySelect
-            ? [...this.baySelect.querySelectorAll("option[value]:not([value=''])")]
-            : [];
-    }
-
-    start() {
-        this.filterVehicles();
-        this.filterBays();
-        this.checkDate();
-    }
-
-    checkDate() {
-
-        if (!this.dateStartSelect || !this.dateEndSelect) return;
-
-        const startDate = this.dateStartSelect.value;
-        const endDate = this.dateEndSelect.value;
-
-        const today = new Date();
-        const todayDate = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
-
-        const dateError = this.el.querySelector("#dateError");
-
-        if (startDate && (startDate < todayDate || (endDate && startDate > endDate))) {
-            dateError.textContent = "Please Choose Valid Date";
-        } else {
-            dateError.textContent = "";
+        if (!this.config.enable_category_discount) {
+            return super.setDiscountFromUI(line, discount);
         }
-    }
 
-    filterVehicles() {
-        if (!this.customerSelect) return;
+        const categories = line.product_id.pos_categ_ids || [];
 
-        const customerId = this.customerSelect.value;
-        const selectedVehicle = this.vehicleSelect.value;
+        if (!categories.length) {
+            return super.setDiscountFromUI(line, discount);
+        }
 
-        this.vehicleSelect.innerHTML =
-            '<option value="">Choose a vehicle...</option>';
+        const order = this.getOrder();
 
-        this.vehicles.forEach(option => {
-            if (!customerId ||
-                option.dataset.customerId === customerId) {
-                this.vehicleSelect.appendChild(
-                    option.cloneNode(true)
-                );
+        for (const category of categories) {
+
+            const maxDiscount = category.discount_percentage || 0;
+
+            // Calculate existing discount for this category.
+            let totalDiscount = 0;
+
+            for (const orderLine of order.lines) {
+
+                if (orderLine === line) {
+                    continue;
+                }
+
+                const productCategories =
+                    orderLine.product_id.pos_categ_ids || [];
+
+                if (productCategories.some(cat => cat.id === category.id)) {
+                    totalDiscount +=
+                        orderLine.price_unit *
+                        orderLine.qty *
+                        (orderLine.discount / 100);
+                }
             }
-        });
 
-        const vehicleExists = this.vehicles.some(option =>
-            option.value === selectedVehicle &&
-            (!customerId || option.dataset.customerId === customerId)
-        );
+            // Include the new discount for the selected line.
+            totalDiscount +=
+                line.price_unit *
+                line.qty *
+                (discount / 100);
 
-        this.vehicleSelect.value = vehicleExists ? selectedVehicle : "";
-    }
+            if (totalDiscount > maxDiscount) {
 
-    filterBays() {
-        if (!this.jobTypeSelect) return;
+                this.dialog.add(AlertDialog, {
+                    title: _t("Discount Not Allowed"),
+                    body: _t(
+                        "The maximum allowed discount for %(category)s is %(discount)s.",
+                        {
+                            category: category.name,
+                            discount: maxDiscount,
+                        }
+                    ),
+                });
 
-        const jobTypeId = this.jobTypeSelect.value;
-        const selectedBay = this.baySelect.value;
-
-        this.baySelect.innerHTML =
-            '<option value="">Choose a bay...</option>';
-
-        this.bays.forEach(option => {
-            const jobTypeIds =
-                (option.dataset.jobTypeIds.match(/\d+/g) || []);
-
-            if (!jobTypeId || jobTypeIds.includes(jobTypeId)) {
-                this.baySelect.appendChild(
-                    option.cloneNode(true)
-                );
+                return;
             }
-        });
+        }
 
-        const bayExists = this.bays.some(option => {
-            const jobTypeIds =
-                (option.dataset.jobTypeIds.match(/\d+/g) || []);
-
-            return option.value === selectedBay &&
-                (!jobTypeId || jobTypeIds.includes(jobTypeId));
-        });
-
-        this.baySelect.value = bayExists ? selectedBay : "";
-    }
-}
-
-registry
-    .category("public.interactions")
-    .add("workshop.work_order_form_interaction", WorkOrderFormInteraction);
+        return super.setDiscountFromUI(line, discount);
+    },
+});
